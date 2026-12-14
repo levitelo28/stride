@@ -1,6 +1,9 @@
 import type { ComponentProps, ReactNode } from 'react';
 import {
   ActivityIndicator,
+  InputAccessoryView,
+  Keyboard,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -12,7 +15,7 @@ import {
   type TextProps,
   type ViewStyle,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors, maxWidth, radius, space } from '@/theme';
 
@@ -25,10 +28,15 @@ export function Screen({
   refreshing?: boolean;
   onRefresh?: () => void;
 }) {
+  // Insets from the hook, not <SafeAreaView>: in release builds the native view didn't always apply the
+  // top inset, leaving titles under the status bar and Dynamic Island.
+  const insets = useSafeAreaInsets();
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <View style={[styles.safe, { paddingTop: insets.top }]}>
+      <KeyboardDoneBar />
       <ScrollView
         contentContainerStyle={styles.scroll}
+        {...KEYBOARD_SCROLL}
         refreshControl={
           onRefresh ? (
             <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={colors.accent} />
@@ -36,7 +44,31 @@ export function Screen({
         }>
         <View style={styles.inner}>{children}</View>
       </ScrollView>
-    </SafeAreaView>
+    </View>
+  );
+}
+
+/** inputAccessoryViewID for text inputs outside <Field> that should get the Done bar. */
+export const DONE_BAR = 'stride-keyboard-done';
+
+/** Scroll views with text fields: taps on buttons work while the keyboard is up, and the form scrolls above it. */
+const KEYBOARD_SCROLL = {
+  keyboardShouldPersistTaps: 'handled',
+  keyboardDismissMode: 'interactive',
+  automaticallyAdjustKeyboardInsets: true,
+} as const;
+
+/** iOS bar above the keyboard with a Done button (number pads have no key to close them). */
+function KeyboardDoneBar() {
+  if (Platform.OS !== 'ios') return null;
+  return (
+    <InputAccessoryView nativeID={DONE_BAR}>
+      <View style={formStyles.doneBar}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Done" onPress={Keyboard.dismiss} hitSlop={12}>
+          <Text style={{ color: colors.accent, fontSize: 16, fontWeight: '700' }}>Done</Text>
+        </Pressable>
+      </View>
+    </InputAccessoryView>
   );
 }
 
@@ -70,7 +102,10 @@ export function Button({
       accessibilityLabel={label}
       accessibilityState={{ disabled: !!(disabled || busy), busy: !!busy }}
       disabled={disabled || busy}
-      onPress={onPress}
+      onPress={() => {
+        Keyboard.dismiss();
+        onPress();
+      }}
       style={({ pressed }) => [
         styles.button,
         primary ? styles.buttonPrimary : styles.buttonSecondary,
@@ -171,6 +206,8 @@ export function Field({
       <TextInput
         placeholderTextColor={colors.muted}
         accessibilityLabel={label}
+        returnKeyType="done"
+        inputAccessoryViewID={Platform.OS === 'ios' ? DONE_BAR : undefined}
         {...input}
         style={[formStyles.input, input.style]}
       />
@@ -224,18 +261,20 @@ export function ErrorText({ children }: { children: ReactNode }) {
 
 /** Modal screen chrome: title row with a close link. */
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const insets = useSafeAreaInsets();
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+    <View style={[styles.safe, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+      <KeyboardDoneBar />
       <View style={formStyles.sheetHead}>
         <Text style={styles.h2}>{title}</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={12}>
           <Text style={{ color: colors.accent, fontSize: 16, fontWeight: '600' }}>Close</Text>
         </Pressable>
       </View>
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={styles.scroll} {...KEYBOARD_SCROLL}>
         <View style={styles.inner}>{children}</View>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -263,6 +302,15 @@ const formStyles = StyleSheet.create({
   },
   chipActive: { backgroundColor: colors.accent, borderColor: colors.accent },
   chipText: { color: colors.text, fontSize: 14, fontWeight: '600' },
+  doneBar: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
+    backgroundColor: colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+  },
   sheetHead: {
     flexDirection: 'row',
     justifyContent: 'space-between',

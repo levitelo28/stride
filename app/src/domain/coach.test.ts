@@ -108,3 +108,18 @@ test('proposals: big jumps in weekly or long-run distance are refused', () => {
   const easyAdd = checkProposal(plan, acts, p({ action: 'add', date: free, kind: 'other', label: 'Mobility', minutes: 20 }), today);
   assert.ok(easyAdd.ok, JSON.stringify(easyAdd));
 });
+
+test('flags sleep that stopped arriving while Health workouts still sync, and tells the coach the last night', () => {
+  const data: UserData = {
+    activities: [{ ...run(addDays(today, -1), 5), source: 'apple_health' }],
+    plan: null,
+    sleep: [7.1, 6.8, 7.4].map((hours, i) => ({ date: addDays(today, -7 - i), hours, source: 'apple_health' as const })),
+  };
+  const missing = computeInsights(data, today).find((i) => i.id === 'sleep-missing');
+  assert.ok(missing);
+  assert.match(missing.detail, new RegExp(addDays(today, -7)));
+  assert.equal(buildCoachInput(data, today).sleep.last, addDays(today, -7));
+
+  const fresh = { ...data, sleep: [...data.sleep, { date: today, hours: 7, source: 'apple_health' as const }] };
+  assert.ok(!computeInsights(fresh, today).some((i) => i.id === 'sleep-missing'));
+});

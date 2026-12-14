@@ -90,13 +90,20 @@ export async function readHealth(anchor: string | null): Promise<HealthRead> {
     workouts.workouts.map(async (w) => {
       const type = Number(w.workoutActivityType);
       const distanceType = DISTANCE_TYPE[workoutKind(type)];
-      const [distance, heart] = await Promise.all([
+      const [distance, heart, samples] = await Promise.all([
         !w.totalDistance && distanceType
           ? w.getStatistic(distanceType as Parameters<typeof w.getStatistic>[0], 'm').catch(() => undefined)
           : undefined,
         workoutHeartRate(w.startDate, w.endDate, () =>
           w.getStatistic('HKQuantityTypeIdentifierHeartRate', 'count/min'),
         ),
+        // Distance samples saved with the workout: their spans approximate moving time when there are no pause events.
+        distanceType && !w.events?.some((e) => [1, 5].includes(Number(e.type)))
+          ? queryQuantitySamples(distanceType as Parameters<typeof queryQuantitySamples>[0], {
+              limit: 0,
+              filter: { workout: w },
+            }).catch(() => [])
+          : [],
       ]);
       return workoutToActivity({
         uuid: w.uuid,
@@ -106,6 +113,8 @@ export async function readHealth(anchor: string | null): Promise<HealthRead> {
         duration: w.duration,
         totalDistance: w.totalDistance ?? (distance?.sumQuantity ? { quantity: distance.sumQuantity.quantity, unit: 'm' } : undefined),
         totalEnergyBurned: w.totalEnergyBurned,
+        events: w.events?.map((e) => ({ type: Number(e.type), startDate: e.startDate, endDate: e.endDate })),
+        movingIntervals: samples.map((s): [Date, Date] => [s.startDate, s.endDate]),
         avgHr: heart?.avg,
         maxHr: heart?.max,
         sourceName: w.sourceRevision?.source?.name,

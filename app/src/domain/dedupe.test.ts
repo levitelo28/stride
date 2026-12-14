@@ -49,3 +49,12 @@ test('different distances on the same day are different runs; other kinds never 
   ]);
   assert.equal(out.length, 3);
 });
+
+test('when Garmin and Strava both record a run, the moving (shorter) time is kept', () => {
+  const out = dedupeActivities([
+    health('strava', '2026-12-04T07:00:00Z', { distanceKm: 4.6, durationSec: 2294, avgHr: 150 }),
+    health('garmin', '2026-12-04T07:00:10Z', { distanceKm: 4.6, durationSec: 1728 }),
+  ]);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].durationSec, 1728);
+});

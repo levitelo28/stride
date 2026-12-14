@@ -83,7 +83,11 @@ export function dedupeActivities(activities: Activity[]): Activity[] {
     if (i < 0) day.push(a);
     else {
       const [keep, drop] = better(a, day[i]) ? [a, day[i]] : [day[i], a];
-      day[i] = { ...keep, rpe: keep.rpe ?? drop.rpe, notes: keep.notes ?? drop.notes };
+      // Two device records of one run: the shorter time is the moving time (Strava's includes pauses).
+      const bothDevices = SOURCE_RANK[keep.source] === 0 && SOURCE_RANK[drop.source] === 0;
+      const durationSec =
+        bothDevices && keep.durationSec && drop.durationSec ? Math.min(keep.durationSec, drop.durationSec) : keep.durationSec;
+      day[i] = { ...keep, durationSec, rpe: keep.rpe ?? drop.rpe, notes: keep.notes ?? drop.notes };
     }
     byDate.set(a.date, day);
   }

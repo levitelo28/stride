@@ -3,7 +3,7 @@ import { Redirect } from 'expo-router';
 import { useState } from 'react';
 import { Platform, StyleSheet, TextInput, View } from 'react-native';
 
-import { Button, Card, Loading, Screen, T } from '@/components/ui';
+import { Button, Card, DONE_BAR, Loading, Screen, T } from '@/components/ui';
 import { useStore } from '@/data/store';
 import { supabase } from '@/lib/supabase';
 import { colors, radius, space } from '@/theme';
@@ -55,6 +55,7 @@ export default function SignIn() {
           <>
             <T variant="h2">Sign in or create an account</T>
             <TextInput
+              inputAccessoryViewID={Platform.OS === 'ios' ? DONE_BAR : undefined}
               value={email}
               onChangeText={setEmail}
               placeholder="you@example.com"
@@ -77,6 +78,7 @@ export default function SignIn() {
               6-digit code instead, enter it below.
             </T>
             <TextInput
+              inputAccessoryViewID={Platform.OS === 'ios' ? DONE_BAR : undefined}
               value={code}
               onChangeText={setCode}
               placeholder="123456"

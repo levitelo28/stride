@@ -21,7 +21,8 @@ export interface CoachInput {
   goal: { type: string; name: string | null; targetDate: ISODate | null; daysToGoal: number | null; notes: string | null } | null;
   weeks: CoachWeek[]; // oldest first, ending with the current week
   load: { last7Km: number; weeklyAvg28Km: number; ratio: number | null };
-  sleep: { avg7: number | null; avg28: number | null; nights7: number };
+  /** last: most recent night with sleep data, so the coach can tell "no sleep tracked lately" from "none ever". */
+  sleep: { avg7: number | null; avg28: number | null; nights7: number; last: ISODate | null };
   recent: {
     date: ISODate;
     kind: string;
@@ -74,6 +75,9 @@ function weekStats(data: UserData, wk: ISODate, today: ISODate): CoachWeek {
     avgRpe: rpes.length ? r1(rpes.reduce((t, x) => t + x, 0) / rpes.length) : null,
   };
 }
+
+const lastSleep = (sleep: SleepEntry[]): ISODate | null =>
+  sleep.reduce<ISODate | null>((last, s) => (!last || s.date > last ? s.date : last), null);
 
 function sleepAvg(sleep: SleepEntry[], from: ISODate, to: ISODate): { avg: number | null; n: number } {
   const nights = sleep.filter((s) => s.date >= from && s.date <= to);
@@ -134,6 +138,17 @@ export function computeInsights(data: UserData, today: ISODate): Insight[] {
     out.push({ id: 'long-run-missed', tone: 'watch', title: 'Long run missed', detail: `No run logged last week against a planned ${lastWeek.longRunPlannedKm} km long run.` });
   if (sleep.avg !== null && sleep.n >= 3 && sleep.avg < 7)
     out.push({ id: 'sleep-low', tone: 'watch', title: 'Short on sleep', detail: `Averaging ${sleep.avg} h over ${sleep.n} nights. Recovery and adaptation suffer below about 7 hours.` });
+  // Sleep used to arrive but has stopped while workouts still sync: usually the app that tracks sleep
+  // (Garmin Connect, WHOOP, Apple Watch...) stopped writing to Apple Health.
+  const last = lastSleep(data.sleep);
+  const recentHealthWorkout = data.activities.some((a) => a.source === 'apple_health' && a.date >= addDays(today, -6));
+  if (last && last < addDays(today, -2) && last >= addDays(today, -60) && recentHealthWorkout)
+    out.push({
+      id: 'sleep-missing',
+      tone: 'info',
+      title: 'No recent sleep data',
+      detail: `Apple Health hasn’t had sleep for Stride since ${last}, though your workouts still arrive. Open the app that tracks your sleep (for example Garmin Connect) so it syncs to Apple Health.`,
+    });
   const rec = recoveryOf(data, today);
   if (rec.restingHr7 !== null && rec.restingHrBaseline !== null && rec.restingHr7 - rec.restingHrBaseline >= 5)
     out.push({ id: 'rhr-up', tone: 'watch', title: 'Resting heart rate is up', detail: `${rec.restingHr7} bpm this week vs your usual ${rec.restingHrBaseline} bpm. That can mean fatigue, stress or illness coming on; go easy.` });
@@ -187,7 +202,7 @@ export function buildCoachInput(data: UserData, today: ISODate): CoachInput {
       : null,
     weeks,
     load: loadOf(data.activities, today),
-    sleep: { avg7: s7.avg, avg28: s28.avg, nights7: s7.n },
+    sleep: { avg7: s7.avg, avg28: s28.avg, nights7: s7.n, last: lastSleep(data.sleep) },
     recent: data.activities
       .filter((a) => a.date >= addDays(today, -13) && a.date <= today)
       .slice(0, 30)

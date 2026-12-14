@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { dailyAverages, sleepNights, workoutToActivity } from './health';
+import { dailyAverages, pausedMs, sleepNights, workoutToActivity } from './health';
 
 // Local-time helper: new Date(y, m-1, d, h, min) is in the device's time zone, like HealthKit dates.
 const at = (d: number, h: number, min = 0) => new Date(2026, 10, d, h, min);
@@ -48,6 +48,33 @@ test('workout distance in "meters" (the library unit), start time and average he
   assert.equal(run.avgHr, 152);
   assert.equal(run.maxHr, 178);
   assert.equal(run.startedAt, at(20, 7).toISOString());
+});
+
+test('moving time: pauses are taken out of an elapsed-time duration (Strava)', () => {
+  // 7:00 to 7:48, paused 7:20-7:27: 41 min moving.
+  const strava = workoutToActivity({
+    uuid: 'S1',
+    workoutActivityType: 37,
+    startDate: at(22, 7),
+    endDate: at(22, 7, 48),
+    duration: { quantity: 48 * 60, unit: 's' },
+    events: [
+      { type: 1, startDate: at(22, 7, 20), endDate: at(22, 7, 20) },
+      { type: 2, startDate: at(22, 7, 27), endDate: at(22, 7, 27) },
+    ],
+  });
+  assert.equal(strava.durationSec, 41 * 60);
+  // A pause never resumed runs to the end; no pause events means no change.
+  assert.equal(pausedMs(at(22, 7), at(22, 8), [{ type: 5, startDate: at(22, 7, 50) }]), 10 * 60_000);
+  assert.equal(pausedMs(at(22, 7), at(22, 8), [{ type: 3, startDate: at(22, 7, 10) }]), null);
+});
+
+test('moving time from distance samples when there are no pause events, but only if clearly shorter', () => {
+  const base = { uuid: 'S2', workoutActivityType: 37, startDate: at(4, 7), endDate: at(4, 7, 40), duration: { quantity: 2400, unit: 's' } };
+  const gaps = workoutToActivity({ ...base, movingIntervals: [[at(4, 7), at(4, 7, 15)], [at(4, 7, 25), at(4, 7, 40)]] });
+  assert.equal(gaps.durationSec, 30 * 60);
+  const continuous = workoutToActivity({ ...base, movingIntervals: [[at(4, 7), at(4, 7, 39, )], [at(4, 7, 39), at(4, 7, 40)]] });
+  assert.equal(continuous.durationSec, 2400);
 });
 
 test('sleep: Watch stages win over coarser sources, awake time is excluded, night dated by the morning', () => {

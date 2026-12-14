@@ -22,6 +22,53 @@ export interface HealthWorkout {
   avgHr?: number;
   maxHr?: number;
   sourceName?: string;
+  /** HKWorkoutEvents; pause/resume pairs mark time that isn't moving time. */
+  events?: { type: number; startDate: Date; endDate: Date }[];
+  /** Time intervals of the workout's own distance samples, used for moving time when there are no pause events. */
+  movingIntervals?: [Date, Date][];
+}
+
+// HKWorkoutEventType: 1 pause, 2 resume, 5 motionPaused, 6 motionResumed.
+const PAUSE = new Set([1, 5]);
+const RESUME = new Set([2, 6]);
+
+/** Paused time inside [start, end] from pause/resume events, in ms; null when the workout has no pause events. */
+export function pausedMs(start: Date, end: Date, events: { type: number; startDate: Date }[] = []): number | null {
+  const marks = events.filter((e) => PAUSE.has(e.type) || RESUME.has(e.type)).sort((a, b) => +a.startDate - +b.startDate);
+  if (!marks.some((e) => PAUSE.has(e.type))) return null;
+  let paused = 0;
+  let since: number | null = null;
+  for (const e of marks) {
+    const t = Math.min(Math.max(+e.startDate, +start), +end);
+    if (PAUSE.has(e.type) && since === null) since = t;
+    else if (RESUME.has(e.type) && since !== null) {
+      paused += t - since;
+      since = null;
+    }
+  }
+  if (since !== null) paused += +end - since;
+  return paused;
+}
+
+/**
+ * Moving time in seconds. Apps differ: Garmin Connect saves moving time as the duration, Strava saves elapsed
+ * time (pauses included). Use pause events when present; otherwise the span covered by the workout's distance
+ * samples, when that is clearly shorter. Never longer than the reported duration.
+ */
+export function movingSeconds(w: HealthWorkout, durationSec: number): number {
+  const elapsedMs = +w.endDate - +w.startDate;
+  let moving = durationSec;
+  const paused = pausedMs(w.startDate, w.endDate, w.events);
+  if (paused !== null) moving = Math.min(moving, (elapsedMs - paused) / 1000);
+  else if (w.movingIntervals?.length) {
+    const clipped = w.movingIntervals.map(([s, e]): [number, number] => [
+      Math.max(+s, +w.startDate),
+      Math.min(+e, +w.endDate),
+    ]);
+    const covered = unionMs(clipped) / 1000;
+    if (covered > 0.4 * (elapsedMs / 1000) && covered < 0.97 * (elapsedMs / 1000)) moving = Math.min(moving, covered);
+  }
+  return moving > 0 ? moving : durationSec;
 }
 
 export interface HealthCategorySample {
@@ -104,7 +151,7 @@ export function workoutToActivity(w: HealthWorkout): Activity {
     kind,
     name: w.sourceName ? `${KIND_NAME[kind]} · ${w.sourceName}` : KIND_NAME[kind],
     distanceKm: km(w.totalDistance),
-    durationSec: durSec > 0 ? Math.round(durSec) : undefined,
+    durationSec: durSec > 0 ? Math.round(movingSeconds(w, durSec)) : undefined,
     avgHr: w.avgHr && w.avgHr >= 20 && w.avgHr <= 250 ? Math.round(w.avgHr) : undefined,
     maxHr: w.maxHr && w.maxHr >= 20 && w.maxHr <= 250 ? Math.round(w.maxHr) : undefined,
     source: 'apple_health',
